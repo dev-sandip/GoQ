@@ -1,6 +1,6 @@
 # GoQ Architecture and Runbook
 
-Start at [[GoQ Implementation Guide]] for the delivery sequence and [[GoQ Backlog]] for issue-level work. This folder can live inside an Obsidian vault. The Markdown links in the repository README provide normal navigation on GitHub.
+Start at [[GoQ Start Here]], then use [[GoQ Implementation Guide]] for the delivery sequence and [[GoQ Backlog]] for the synced Linear and GitHub issues.
 
 ## Application boundaries
 
@@ -9,7 +9,7 @@ GoQ follows the Payments repository's division between a command, reusable platf
 | Path | Responsibility |
 | --- | --- |
 | `cmd/goq/main.go` | Composition root. Chooses serve or migrate, constructs clients and telemetry, injects dependencies, and owns shutdown. |
-| `cmd/goq/config.go` | Reads GoQ-specific environment settings through an injected lookup. |
+| `cmd/goq/config.go` | Loads dotenv defaults and reads GoQ-specific settings through an injected lookup. |
 | `internal/platform/postgres` | Constructs pgx pools and runs Goose with the pgx `database/sql` adapter. |
 | `internal/platform/redis` | Builds the go-redis client and supplies an optional readiness probe. |
 | `internal/platform/health` | Registers the health and metrics routes and uses injected operations to probe dependencies. |
@@ -30,10 +30,11 @@ Use `github.com/google/uuid.UUID` for Go resource IDs, `*uuid.UUID` for nullable
 
 1. Install Go 1.27.2, Docker Engine and Compose. Install sqlc v1.31.1 for code generation.
 2. Copy `.env.example` to `.env`. Run `docker compose up -d --wait` from the repository root.
-3. Export the environment with `set -a; . ./.env; set +a` in Bash.
-4. Run `go run ./cmd/goq migrate`, then `go run ./cmd/goq`.
-5. Call `curl -i http://127.0.0.1:8080/readyz`. Expect status 200, a JSON body and an `X-Request-ID` header. A caller can supply a nonzero UUID header to get that same ID back in canonical form. Missing, malformed and zero IDs are replaced.
-6. Run `docker compose ps` for infrastructure status. Stop the app with Ctrl+C and infrastructure with `docker compose down`. Named volumes retain Postgres, Redis, Prometheus and Grafana data.
+3. Run `make migrate`, then `make run`. Both commands load `.env` automatically.
+4. Call `curl -i http://127.0.0.1:8080/readyz`. Expect status 200, a JSON body and an `X-Request-ID` header. A caller can supply a nonzero UUID header to get that same ID back in canonical form. Missing, malformed and zero IDs are replaced.
+5. Run `docker compose ps` for infrastructure status. Stop the app with Ctrl+C and infrastructure with `docker compose down`. Named volumes retain Postgres, Redis, Prometheus and Grafana data.
+
+Run `make migrate ENV_FILE=./config/dev.env` or `make run ENV_FILE=./config/dev.env` to use a different file for the Go process. Set `GOQ_ENV_FILE` directly if you run the Go command yourself. Relative paths resolve from the process working directory. Values already in the process environment take precedence. A missing default `.env` is allowed for deployments configured through environment variables. A missing explicit file or malformed file fails startup. Docker Compose uses its own environment-file handling.
 
 PostgreSQL and Redis publish loopback-only ports. Prometheus and Grafana use Linux host networking and bind to loopback. To adapt to a host that lacks host networking, publish the observability services through a bridge and configure an address that Prometheus can reach for the host Go process. If you change `HTTP_ADDR`, update the scrape target in `deploy/observability/prometheus.yml`. PostgreSQL and Redis host port overrides in Compose must match their URLs. Jaeger uses in-memory trace storage.
 
@@ -46,7 +47,7 @@ PostgreSQL and Redis publish loopback-only ports. Prometheus and Grafana use Lin
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Full HTTP endpoint, including `/v1/traces`. Defaults to local Jaeger when neither OTLP endpoint variable is set. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP URL. The exporter adds the trace path when using this variable. |
 
-After exporting `.env`, you can use `make infra-up`, `make migrate`, and `make run` for local startup. `make generate` refreshes sqlc output. `make check` runs Go tests and vet, Goose validation, sqlc compilation, and Compose validation. The standalone Goose CLI is needed for that validation target.
+`make infra-up` starts the Compose services. `make generate` refreshes sqlc output. `make check` runs Go tests and vet, Goose validation, sqlc compilation, and Compose validation. The standalone Goose CLI is needed for that validation target.
 
 ## Schema and migration workflow
 
@@ -66,8 +67,14 @@ Redis runs with AOF persistence for development. Start with PostgreSQL transacti
 
 When metrics have gaps, generate requests and inspect Prometheus Targets for the API. For missing traces, verify the OTLP URL and Jaeger health, allow a few seconds for batching, and check the service name. Monitor log output during dependency outages. Add a log backend only if you need centralized retention and search.
 
-## References
+## CI and troubleshooting
 
-- [sqlc with pgx](https://docs.sqlc.dev/en/latest/guides/using-go-and-pgx.html)
-- [OpenTelemetry Go exporters](https://opentelemetry.io/docs/languages/go/exporters/)
-- [Jaeger configuration](https://www.jaegertracing.io/docs/2.23/deployment/)
+The GitHub Actions workflow runs `make check` on pushes and pull requests. It runs Go tests and vet, validates Goose annotations, compiles sqlc queries and validates the Compose file. A second step regenerates SQL bindings and checks that the committed output matches. Use [[GoQ Verification and References]] for database and worker checks beyond the scaffold.
+
+| Symptom | Check |
+| --- | --- |
+| Migration succeeds but no jobs table appears | The baseline only records migration history. Implement the first schema in DEV-25. |
+| Readiness returns 503 | Check the request ID in logs, the effective database and Redis URLs, and whether local ports match the Compose mappings. |
+| Generated bindings differ in CI | Use sqlc v1.31.1, run `make generate`, and include the generated diff with the handwritten SQL change. |
+| Grafana shows a missing API target | Start the Go process on the host and check the scrape target in `deploy/observability/prometheus.yml`. |
+| Jaeger has no traces | Make a request to an instrumented health route and check the OTLP URL, service name, and batch export interval. |

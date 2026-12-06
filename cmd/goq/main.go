@@ -30,6 +30,9 @@ func main() {
 
 // run wires the application dependencies and owns their lifetime.
 func run(ctx context.Context, logger *slog.Logger, args []string) error {
+	if err := loadEnvFile(os.Getenv("GOQ_ENV_FILE")); err != nil {
+		return err
+	}
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
 		return err

@@ -1,8 +1,8 @@
 # GoQ Backlog
 
-Use [[GoQ Implementation Guide]] for design context and [[GoQ Architecture and Runbook]] for scaffold setup. Planned IDs below refer to this guide. Live Linear issue IDs are assigned by the destination team.
+Start at [[GoQ Start Here]]. Use [[GoQ Implementation Guide]] for design context and [[GoQ Architecture and Runbook]] for scaffold setup. Planned IDs below refer to this guide. Live Linear issue IDs are assigned by the destination team.
 
-The [GoQ project in Linear](https://linear.app/dev-sandip/project/goq-d45baddf7fee) is the live backlog. It contains the Core, Delivery, Operations and Enhancements milestones, with priorities, acceptance criteria and blocking links. The CSV beside this note is the original planning snapshot.
+The [GoQ project in Linear](https://linear.app/dev-sandip/project/goq-d45baddf7fee) is the live backlog. It contains the Core, Delivery, Operations and Enhancements milestones, with priorities, acceptance criteria and blocking links. The CSV beside this note is the original planning snapshot. Open the Linear issue for the live status and prerequisites.
 
 ## GOQ-01 Define the queue domain and migration
 
