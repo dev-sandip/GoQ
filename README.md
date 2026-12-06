@@ -37,6 +37,16 @@ Make a request to `/readyz` to exercise PostgreSQL and configured Redis. Its `X-
 
 Use `make generate` to refresh the sqlc bindings or `make check` to validate the scaffold. The check target requires the standalone Goose CLI.
 
+## Commit messages
+
+Enable the repository's commit hook once per clone.
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+Use a Conventional Commit subject such as `feat(auth): add session tracing` or `fix: handle expired sessions`. Scope is optional. Add `!` before the colon for a breaking change, as in `feat(api)!: remove the legacy endpoint`. The hook also accepts Git's usual merge, revert, and autosquash subjects.
+
 ## Authentication
 
 Apply migrations with `make migrate` before starting the API. Registration takes `name`, `email`, and `password` as JSON and always assigns the `user` role. Email addresses are normalized to lowercase and must be unique. Passwords have a minimum of 15 characters and a maximum of 1,024 bytes.
