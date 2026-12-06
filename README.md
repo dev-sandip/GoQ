@@ -1,8 +1,8 @@
 # GoQ
 
-GoQ is a Go scaffold for building a PostgreSQL-backed job queue. It includes infrastructure, generated query bindings, migration wiring, and an observable HTTP server. The current repository has no queue schema, job endpoints, scheduler, or worker runtime.
+GoQ is a Go scaffold for building a PostgreSQL-backed job queue. It includes infrastructure, authentication, generated query bindings, migration wiring, and an observable HTTP server. The current repository has no queue schema, job endpoints, scheduler, or worker runtime.
 
-The layout follows the Payments project. `cmd/goq` wires dependencies, `internal/platform` hosts reusable infrastructure, `internal/queue` is where queue behavior will live, and `db/queue` holds its handwritten SQL. Observability configuration lives in `deploy/observability`.
+The layout follows the Payments project. `cmd/goq` wires dependencies, `internal/platform` hosts reusable infrastructure, `internal/queue` is where queue behavior will live, and `db/queue` holds its handwritten SQL. Auth lives in `internal/auth` with queries in `db/auth`. Both features use the migrations in `db/migrations`. Observability configuration lives in `deploy/observability`.
 
 ## Start locally
 
@@ -36,3 +36,22 @@ Make a request to `/readyz` to exercise PostgreSQL and configured Redis. Its `X-
 - [Backlog](docs/GoQ%20Backlog.md)
 
 Use `make generate` to refresh the sqlc bindings or `make check` to validate the scaffold. The check target requires the standalone Goose CLI.
+
+## Authentication
+
+Apply migrations with `make migrate` before starting the API. Registration takes `name`, `email`, and `password` as JSON and always assigns the `user` role. Email addresses are normalized to lowercase and must be unique. Passwords have a minimum of 15 characters and a maximum of 1,024 bytes.
+
+| Method and route | Behavior |
+| --- | --- |
+| `POST /v1/auth/register` | Returns the new profile with UUID, name, email, role and creation time. |
+| `POST /v1/auth/login` | Accepts email and password. Returns `token`, `expires_at`, and the user profile. |
+| `GET /v1/auth/me` | Returns the current profile with an `Authorization: Bearer <token>` header. |
+| `POST /v1/auth/logout` | Revokes the current bearer token. |
+| `GET /v1/admin/users/{id}` | Returns a profile to an authenticated admin. Regular users receive 403. |
+
+To provision an admin, provide `GOQ_ADMIN_NAME`, `GOQ_ADMIN_EMAIL`, and `GOQ_ADMIN_PASSWORD` in an operator-controlled env file that includes `DATABASE_URL`. Run `make create-admin ENV_FILE=/path/to/admin.env`. Use a fresh email address. The command rejects an existing account and leaves its role intact.
+
+Passwords use salted Argon2id. Sessions expire after 24 hours. PostgreSQL stores session digests and checks the current account role on authenticated requests. Use HTTPS if serving the API beyond localhost.
+
+- [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+- [OWASP session management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)

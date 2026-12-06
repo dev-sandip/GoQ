@@ -16,8 +16,9 @@ GoQ follows the Payments repository's division between a command, reusable platf
 | `internal/platform/httpx` | Owns the HTTP server lifecycle, request ID context, and responses through `encoding/json/v2`. For raw JSON values, use `encoding/json/jsontext.Value`. |
 | `internal/platform/apperror` | Defines the public JSON error shape with a stable machine-readable code. |
 | `internal/platform/observability` | Owns request logs, Prometheus metrics, OpenTelemetry HTTP instrumentation, and OTLP span export. |
+| `internal/auth`, `internal/auth/authdb` | Implement accounts, opaque bearer sessions, and role checks with an isolated sqlc query set. |
 | `internal/queue/queuedb` | Holds sqlc-generated bindings. Their `DBTX` interface accepts a pgx pool or a transaction. |
-| `db/queue/migrations`, `db/queue/queries` | Hold handwritten SQL. `db/queue/migrations.go` embeds only migrations in the Go binary. |
+| `db/migrations`, `db/queue/queries`, `db/auth/queries` | Hold handwritten SQL. `db/migrations.go` embeds only migrations in the Go binary. |
 | `deploy/observability` | Holds the Prometheus and Grafana configuration mounted by Compose. |
 
 Put your first queue use case in `internal/queue`. Follow Payments' feature layout where it fits. Start with `service.go` for queue rules, `store.go` for the PostgreSQL adapter, and `http.go` for the producer transport. Add files as their use cases arrive and register the handler in the command's wiring. The generated bindings stay in `queuedb`.
@@ -51,11 +52,19 @@ PostgreSQL and Redis publish loopback-only ports. Prometheus and Grafana use Lin
 
 ## Schema and migration workflow
 
-The baseline migration establishes Goose history and has no application tables. Create the first job table in migration `00002`. Keep applied migrations immutable. Put the change under `-- +goose Up` and write a deliberate rollback under `-- +goose Down`. For local rollback drills, use the optional Goose CLI on a disposable database.
+Migration `00001` establishes Goose history. Migration `00002` adds authentication accounts and sessions. Create the first job table in migration `00003`. Keep applied migrations immutable. Put the change under `-- +goose Up` and write a deliberate rollback under `-- +goose Down`. For local rollback drills, use the optional Goose CLI on a disposable database.
 
-Write named SQL in `queries/`, run `sqlc generate`, and review and commit the generated changes alongside the migration. Apply pending migrations from a single release step before starting application instances that require the new schema. `GET /readyz` currently probes a UUID round trip through sqlc and therefore checks connectivity and type mappings. Add a schema compatibility check when the first application schema exists.
+Write named SQL in `queries/`, run `sqlc generate`, and review and commit the generated changes alongside the migration. Apply pending migrations from a single release step before starting application instances that require the new schema. `GET /readyz` currently probes a UUID round trip through sqlc and also checks for the two auth tables. Add a queue schema compatibility check when the first queue migration exists.
 
 Redis runs with AOF persistence for development. Start with PostgreSQL transactions for jobs, retries, leases, and DLQ state. Redis can support a distributed rate limiter or ephemeral cache after the workload calls for it. Keep Redis keys namespaced and define failure behavior before putting Redis on a job execution path.
+
+## Authentication
+
+Run `make migrate` before serving auth requests. Register a regular user with `POST /v1/auth/register` using `name`, `email`, and `password`. GoQ generates a UUID, normalizes the email, stores a salted Argon2id hash, and assigns the `user` role.
+
+Provision an admin with `make create-admin ENV_FILE=/path/to/admin.env`. The env file must supply `DATABASE_URL`, `GOQ_ADMIN_NAME`, `GOQ_ADMIN_EMAIL`, and `GOQ_ADMIN_PASSWORD`. Use a new email for the admin account. A conflicting email leaves the existing account unchanged.
+
+Send `email` and `password` to `POST /v1/auth/login` and use the returned token in an `Authorization: Bearer <token>` header. Read your profile at `GET /v1/auth/me` and revoke the current token at `POST /v1/auth/logout`. Only admins can read another profile through `GET /v1/admin/users/{id}`. Tokens expire after 24 hours. Use HTTPS when serving outside localhost.
 
 ## Logs, metrics and traces
 
@@ -73,7 +82,7 @@ The GitHub Actions workflow runs `make check` on pushes and pull requests. It ru
 
 | Symptom | Check |
 | --- | --- |
-| Migration succeeds but no jobs table appears | The baseline only records migration history. Implement the first schema in DEV-25. |
+| Migration succeeds but no jobs table appears | The current migrations create authentication tables. Implement the first queue schema in DEV-25. |
 | Readiness returns 503 | Check the request ID in logs, the effective database and Redis URLs, and whether local ports match the Compose mappings. |
 | Generated bindings differ in CI | Use sqlc v1.31.1, run `make generate`, and include the generated diff with the handwritten SQL change. |
 | Grafana shows a missing API target | Start the Go process on the host and check the scrape target in `deploy/observability/prometheus.yml`. |

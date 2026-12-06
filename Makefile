@@ -1,4 +1,4 @@
-.PHONY: infra-up infra-down migrate run generate check
+.PHONY: infra-up infra-down migrate create-admin run generate check
 
 # Pass ENV_FILE on the make command line to select a file for the Go process.
 ifdef ENV_FILE
@@ -14,6 +14,9 @@ infra-down:
 migrate:
 	go run ./cmd/goq migrate
 
+create-admin:
+	go run ./cmd/goq create-admin
+
 run:
 	go run ./cmd/goq
 
@@ -23,6 +26,6 @@ generate:
 check:
 	go test ./...
 	go vet ./...
-	goose -dir db/queue/migrations validate
+	goose -dir db/migrations validate
 	sqlc compile
 	docker compose config --quiet

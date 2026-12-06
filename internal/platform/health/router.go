@@ -23,15 +23,13 @@ type Dependencies struct {
 	Logger   *slog.Logger
 }
 
-// New registers infrastructure endpoints and attaches request IDs to all responses.
-func New(deps Dependencies) http.Handler {
-	mux := http.NewServeMux()
+// Register mounts the infrastructure endpoints on the application router.
+func (deps Dependencies) Register(mux *http.ServeMux) {
 	mux.Handle("GET /healthz", deps.Route("/healthz", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})))
 	mux.Handle("GET /readyz", deps.Route("/readyz", http.HandlerFunc(deps.ready)))
 	mux.Handle("GET /metrics", deps.Metrics)
-	return httpx.WithRequestID(mux)
 }
 
 func (d Dependencies) ready(w http.ResponseWriter, r *http.Request) {

@@ -6,7 +6,7 @@ Use [[GoQ Start Here]] to begin or [[GoQ Backlog]] to open the actual tasks. The
 
 **Issues** DEV-25 through DEV-27.
 
-1. Add `db/queue/migrations/00002_create_jobs.sql`. Start with one `jobs` table with a Google UUID-compatible ID, queue name, job kind, JSONB payload, status, priority, idempotency key, `run_at` and creation timestamp. Choose constraints and indexes from [[GoQ Storage and Worker Design]]. Keep the existing baseline migration intact.
+1. Add `db/migrations/00003_create_jobs.sql`. Start with one `jobs` table with a Google UUID-compatible ID, queue name, job kind, JSONB payload, status, priority, idempotency key, `run_at` and creation timestamp. Choose constraints and indexes from [[GoQ Storage and Worker Design]]. Keep the existing baseline migration intact.
 2. Add focused sqlc statements under `db/queue/queries` for insertion and lookup. Run `make generate`. Keep generated structs within the PostgreSQL adapter and map them to queue-domain types returning `uuid.UUID`.
 3. In `internal/queue/service.go`, validate queue, kind, priority, payload size, retry limit if exposed, and the scheduled time. Apply defaults in one place. Define a small store interface from the service's needs and implement it in `internal/queue/store.go`.
 4. Add the HTTP handler in `internal/queue/http.go`. Wire it in `cmd/goq` using constructor arguments and register the routes under the existing HTTP request ID and telemetry middleware. If a handler needs access to the mux, expose an explicit registration point for the queue handler. Decode using `encoding/json/v2`; use `jsontext.Value` to carry raw JSON and bound body size with `http.MaxBytesReader`.

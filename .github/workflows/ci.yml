@@ -36,5 +36,5 @@ jobs:
       - name: Verify generated SQL bindings
         run: |
           make generate
-          git diff --exit-code -- internal/queue/queuedb
-          test -z "$(git ls-files --others --exclude-standard -- internal/queue/queuedb)"
+          git diff --exit-code -- internal/queue/queuedb internal/auth/authdb
+          test -z "$(git ls-files --others --exclude-standard -- internal/queue/queuedb internal/auth/authdb)"

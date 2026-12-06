@@ -7,7 +7,7 @@ Start at [[GoQ Start Here]]. Use [[GoQ Architecture and Runbook]] for setup and 
 ```sh
 make check
 make generate
-git diff --exit-code -- internal/queue/queuedb
+git diff --exit-code -- internal/queue/queuedb internal/auth/authdb
 
 curl --fail-with-body -i http://127.0.0.1:8080/healthz
 curl --fail-with-body -i \

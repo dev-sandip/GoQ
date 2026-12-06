@@ -4,18 +4,21 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/dev-sandip/GoQ/db/queue"
+	"github.com/dev-sandip/GoQ/db"
+	"github.com/dev-sandip/GoQ/internal/auth"
 	"github.com/dev-sandip/GoQ/internal/platform/health"
 	"github.com/dev-sandip/GoQ/internal/platform/httpx"
 	"github.com/dev-sandip/GoQ/internal/platform/observability"
 	"github.com/dev-sandip/GoQ/internal/platform/postgres"
 	"github.com/dev-sandip/GoQ/internal/platform/redis"
 	"github.com/dev-sandip/GoQ/internal/queue/queuedb"
+	"github.com/google/uuid"
 )
 
 func main() {
@@ -39,7 +42,7 @@ func run(ctx context.Context, logger *slog.Logger, args []string) error {
 	}
 	// Run schema changes as an explicit command before starting the server.
 	if len(args) == 1 && args[0] == "migrate" {
-		files, err := queueschema.Migrations()
+		files, err := schema.Migrations()
 		if err != nil {
 			return err
 		}
@@ -49,8 +52,9 @@ func run(ctx context.Context, logger *slog.Logger, args []string) error {
 		}
 		return err
 	}
-	if len(args) != 0 {
-		return errors.New("usage: goq [migrate]")
+	createAdmin := len(args) == 1 && args[0] == "create-admin"
+	if len(args) != 0 && !createAdmin {
+		return errors.New("usage: goq [migrate|create-admin]")
 	}
 
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
@@ -59,8 +63,30 @@ func run(ctx context.Context, logger *slog.Logger, args []string) error {
 	}
 	defer pool.Close()
 
-	// Inject the sqlc probe so the HTTP package can work without a database client.
-	deps := health.Dependencies{Postgres: queuedb.New(pool).CheckConnection, Logger: logger}
+	authStore := auth.NewStore(pool)
+	authService := auth.NewService(authStore)
+	if createAdmin {
+		user, err := authService.CreateAdmin(ctx, auth.NewUser{
+			Name: os.Getenv("GOQ_ADMIN_NAME"), Email: os.Getenv("GOQ_ADMIN_EMAIL"), Password: os.Getenv("GOQ_ADMIN_PASSWORD"),
+		})
+		if err == nil {
+			logger.Info("admin created", "user_id", user.ID)
+		}
+		return err
+	}
+
+	// Check connectivity and the auth schema before advertising readiness.
+	queueQueries := queuedb.New(pool)
+	deps := health.Dependencies{
+		Logger: logger,
+		Postgres: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+			got, err := queueQueries.CheckConnection(ctx, id)
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return got, authStore.CheckSchema(ctx)
+		},
+	}
 	if cfg.RedisURL != "" {
 		client, err := redis.Open(cfg.RedisURL)
 		if err != nil {
@@ -87,7 +113,10 @@ func run(ctx context.Context, logger *slog.Logger, args []string) error {
 	deps.Tracer = telemetry.Tracer()
 
 	logger.Info("http server starting", "addr", cfg.HTTPAddr)
-	if err := httpx.Serve(ctx, cfg.HTTPAddr, health.New(deps)); err != nil {
+	mux := http.NewServeMux()
+	deps.Register(mux)
+	auth.NewHandler(authService, logger).Register(mux, telemetry.Route)
+	if err := httpx.Serve(ctx, cfg.HTTPAddr, httpx.WithRequestID(mux)); err != nil {
 		return err
 	}
 	logger.Info("http server drained")

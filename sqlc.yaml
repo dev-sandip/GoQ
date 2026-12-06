@@ -1,13 +1,32 @@
 version: "2"
 sql:
   - engine: postgresql
-    schema: db/queue/migrations
+    schema: db/migrations
     queries: db/queue/queries
     gen:
       go:
         package: queuedb
         out: internal/queue/queuedb
         sql_package: pgx/v5
+        omit_unused_structs: true
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/auth/queries
+    gen:
+      go:
+        package: authdb
+        out: internal/auth/authdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
         overrides:
           - db_type: uuid
             go_type: github.com/google/uuid.UUID

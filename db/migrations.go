@@ -1,4 +1,4 @@
-package queueschema
+package schema
 
 import (
 	"embed"
