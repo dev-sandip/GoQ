@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: sqlc-dev/setup-sqlc@v3
+        with:
+          sqlc-version: '1.31.1'
+
+      - name: Install Goose
+        run: |
+          go install github.com/pressly/goose/v3/cmd/goose@v3.29.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run scaffold checks
+        run: make check
+
+      - name: Verify generated SQL bindings
+        run: |
+          make generate
+          git diff --exit-code -- internal/queue/queuedb
+          test -z "$(git ls-files --others --exclude-standard -- internal/queue/queuedb)"

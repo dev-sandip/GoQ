@@ -1,0 +1,115 @@
+Title,Description,Priority,Status
+GOQ-01 Define the queue domain and migration,"Milestone: Core
+Depends on: Scaffold
+
+Write the jobs migration, choose state semantics (including failed and cancellation), use Google UUIDs, and add queue, priority and timing fields.
+
+Acceptance criteria: Fresh and upgraded PostgreSQL databases accept the migration. Constraints reject invalid status or priority and generated UUIDs use the expected Go types.",High,Backlog
+"GOQ-02 Implement enqueue, named queues and priority","Milestone: Core
+Depends on: GOQ-01
+
+Implement the producer service and HTTP enqueue route. Default to normal, support high and low, and persist due time for delayed jobs.
+
+Acceptance criteria: Enqueue returns the persisted UUID. Independent queue names, default priority and future timestamps survive a restart.",High,Backlog
+GOQ-03 Guarantee idempotent enqueue and expose job status,"Milestone: Core
+Depends on: GOQ-02
+
+Scope keys by queue, enforce uniqueness in PostgreSQL, and define how a replay with different job data is handled. Add a status read by UUID.
+
+Acceptance criteria: Concurrent identical requests converge on one row. Different queues can reuse a key and status responses match stored state.",High,Backlog
+GOQ-04 Claim due jobs and acknowledge with lease ownership,"Milestone: Delivery
+Depends on: GOQ-01, GOQ-02
+
+Claim with a short transaction and SKIP LOCKED. Issue a lease UUID and fence acknowledgment. Order jobs by priority and deterministic tie breakers, and document starvation behavior.
+
+Acceptance criteria: Two workers cannot claim the same active lease. Future jobs stay pending and a stale token cannot acknowledge an active lease.",High,Backlog
+GOQ-05 Add heartbeats and expired-lease recovery,"Milestone: Delivery
+Depends on: GOQ-04
+
+Extend valid leases while a handler runs. Recover abandoned attempts under a transaction and document at-least-once side effects.
+
+Acceptance criteria: Kill a worker during an attempt and observe redelivery after expiry. A stale heartbeat cannot extend a new lease.",High,Backlog
+GOQ-06 Implement the concurrent worker and graceful drain,"Milestone: Delivery
+Depends on: GOQ-04, GOQ-05
+
+Add a handler registry, bounded concurrency, context-aware polling and a shutdown drain period.
+
+Acceptance criteria: Configured concurrency is respected. SIGTERM stops new claims and allows bounded completion of in-flight work.",High,Backlog
+GOQ-07 Add configurable retries with exponential backoff and jitter,"Milestone: Delivery
+Depends on: GOQ-04, GOQ-05
+
+Persist attempt history and compute a bounded jittered backoff. Define retry limits and explicit permanent failures.
+
+Acceptance criteria: Zero retries produces one attempt. Retry times persist across restarts, and maximum age or delay behavior is documented.",High,Backlog
+GOQ-08 Add a dead-letter queue and manual retry,"Milestone: Operations
+Depends on: GOQ-07
+
+Use dead status as the initial DLQ. Add a paginated listing and guarded manual requeue that retains history.
+
+Acceptance criteria: An exhausted job is visible in the DLQ. Concurrent requeue requests create only one runnable job and history stays intact.",Medium,Backlog
+GOQ-09 Support job timeouts and cancellation,"Milestone: Delivery
+Depends on: GOQ-05, GOQ-06
+
+Put the deadline in the handler context and define cancellation for pending and active jobs, including race rules with acknowledgment.
+
+Acceptance criteria: Pending jobs cannot be claimed after cancellation. A cooperative handler sees timeout and cancellation, and stale completion cannot override terminal state.",Medium,Backlog
+GOQ-10 Add worker middleware and authorization hooks,"Milestone: Operations
+Depends on: GOQ-06
+
+Support composable handler wrappers for logging, tracing, metrics and application-specific authorization. Design API auth for job and operator routes.
+
+Acceptance criteria: Middleware order and error propagation are tested. Unauthorized clients cannot use operator actions or read restricted payloads.",Medium,Backlog
+GOQ-11 Instrument queue and worker telemetry,"Milestone: Operations
+Depends on: GOQ-06, GOQ-07, GOQ-08
+
+Add queue depth by bounded labels, oldest ready age, success and failure counters, retry count, runtime and queue-wait histograms. Add worker panels and correlate job attempts with traces.
+
+Acceptance criteria: Run successful, failing and retried jobs. Grafana shows their counters and latency, and worker spans can be found from structured logs.",Medium,Backlog
+GOQ-12 Build the queue and DLQ inspection CLI,"Milestone: Operations
+Depends on: GOQ-03, GOQ-08
+
+Add queue list/depth, job status, dead-job listing and controlled requeue. Support pagination and clear exit statuses.
+
+Acceptance criteria: An operator can diagnose and requeue a dead job without SQL. Payload is excluded by default.",Medium,Backlog
+GOQ-13 Ship example workers and run a crash recovery demo,"Milestone: Operations
+Depends on: GOQ-08, GOQ-11, GOQ-12
+
+Supply deterministic success and transient-failure handlers, integration checks and instructions for running multiple local workers.
+
+Acceptance criteria: The walkthrough demonstrates scheduling, retry, DLQ inspection, manual requeue and process-loss recovery.",Medium,Backlog
+GOQ-14 Add job progress reporting,"Milestone: Enhancements
+Depends on: GOQ-05
+
+Persist bounded progress with a lease token and document cadence, progress semantics, and retention.
+
+Acceptance criteria: Updates from a stale worker are rejected and the status API shows the current attempt’s progress.",Low,Backlog
+GOQ-15 Add per-queue or per-kind rate limiting,"Milestone: Enhancements
+Depends on: GOQ-06
+
+Choose scope and token-bucket semantics. Evaluate Redis for shared quota and define behavior when it is unavailable.
+
+Acceptance criteria: Two worker replicas respect the configured shared rate and unrelated queues keep making progress.",Low,Backlog
+GOQ-16 Add cron-style recurring jobs,"Milestone: Enhancements
+Depends on: GOQ-03, GOQ-04
+
+Store schedules and timezone, define missed-run behavior, and deduplicate executions by schedule and occurrence.
+
+Acceptance criteria: Concurrent scheduler replicas create one job per occurrence. Tests cover restart and daylight-saving behavior.",Low,Backlog
+GOQ-17 Add optional payload encryption,"Milestone: Enhancements
+Depends on: GOQ-02
+
+Define authenticated encryption, key IDs, rotation and safe decryption errors. Encrypt at the serialization boundary.
+
+Acceptance criteria: Old payloads decrypt during rotation, modified ciphertext is rejected, and logs omit secrets.",No priority,Backlog
+GOQ-18 Add tenant queue isolation,"Milestone: Enhancements
+Depends on: GOQ-03, GOQ-08, GOQ-10
+
+Derive tenant scope from authenticated context and carry it through constraints, job reads, claims, requeue and Redis keys.
+
+Acceptance criteria: Same queue and key may exist for two tenants. Cross-tenant reads, claims and operator actions are rejected.",Low,Backlog
+GOQ-19 Publish extension contracts for storage and serializers,"Milestone: Enhancements
+Depends on: GOQ-04, GOQ-06
+
+Define consumer-owned interfaces for enqueue, claim, acknowledgment and serialization after the first working slice. Document transaction and lease semantics and build a shared contract test suite.
+
+Acceptance criteria: The PostgreSQL adapter satisfies the contract. A test store and serializer can be injected without involving the HTTP server.",Low,Backlog
