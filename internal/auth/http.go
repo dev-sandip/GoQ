@@ -10,6 +10,7 @@ import (
 
 	"github.com/dev-sandip/GoQ/internal/platform/httpx"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Handler translates HTTP requests into auth service calls.
@@ -148,7 +149,9 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, ErrInvalidID):
 		httpx.WriteProblem(w, http.StatusBadRequest, "invalid_id", ErrInvalidID.Error())
 	default:
-		h.logger.ErrorContext(r.Context(), "auth request failed", "route", r.Pattern, "request_id", httpx.RequestID(r.Context()))
+		ctx := r.Context()
+		h.logger.ErrorContext(ctx, "auth request failed", "route", r.Pattern,
+			"request_id", httpx.RequestID(ctx).String(), "trace_id", trace.SpanContextFromContext(ctx).TraceID().String())
 		httpx.WriteProblem(w, http.StatusInternalServerError, "internal_error", "Unable to process the request.")
 	}
 }

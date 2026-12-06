@@ -19,6 +19,7 @@ import (
 	"github.com/dev-sandip/GoQ/internal/platform/redis"
 	"github.com/dev-sandip/GoQ/internal/queue/queuedb"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func main() {
@@ -64,8 +65,8 @@ func run(ctx context.Context, logger *slog.Logger, args []string) error {
 	defer pool.Close()
 
 	authStore := auth.NewStore(pool)
-	authService := auth.NewService(authStore)
 	if createAdmin {
+		authService := auth.NewService(authStore, noop.NewTracerProvider().Tracer("auth"))
 		user, err := authService.CreateAdmin(ctx, auth.NewUser{
 			Name: os.Getenv("GOQ_ADMIN_NAME"), Email: os.Getenv("GOQ_ADMIN_EMAIL"), Password: os.Getenv("GOQ_ADMIN_PASSWORD"),
 		})
@@ -115,6 +116,7 @@ func run(ctx context.Context, logger *slog.Logger, args []string) error {
 	logger.Info("http server starting", "addr", cfg.HTTPAddr)
 	mux := http.NewServeMux()
 	deps.Register(mux)
+	authService := auth.NewService(authStore, telemetry.Tracer())
 	auth.NewHandler(authService, logger).Register(mux, telemetry.Route)
 	if err := httpx.Serve(ctx, cfg.HTTPAddr, httpx.WithRequestID(mux)); err != nil {
 		return err

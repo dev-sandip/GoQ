@@ -13,6 +13,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Role string
@@ -65,13 +68,17 @@ type Session struct {
 type Service struct {
 	store     *Store
 	hashSlots chan struct{}
+	tracer    trace.Tracer
 }
 
-func NewService(store *Store) *Service {
-	return &Service{store: store, hashSlots: make(chan struct{}, 4)}
+func NewService(store *Store, tracer trace.Tracer) *Service {
+	return &Service{store: store, hashSlots: make(chan struct{}, 4), tracer: tracer}
 }
 
-func (s *Service) Register(ctx context.Context, input NewUser) (User, error) {
+func (s *Service) Register(ctx context.Context, input NewUser) (_ User, err error) {
+	ctx, span := s.tracer.Start(ctx, "auth.register")
+	defer func() { finishAuthSpan(span, err) }()
+
 	return s.createUser(ctx, input, RoleUser)
 }
 
@@ -95,7 +102,10 @@ func (s *Service) createUser(ctx context.Context, input NewUser, role Role) (Use
 	return s.store.createUser(ctx, User{ID: uuid.New(), Name: name, Email: email, Role: role}, hash)
 }
 
-func (s *Service) Login(ctx context.Context, input Credentials) (Session, error) {
+func (s *Service) Login(ctx context.Context, input Credentials) (_ Session, err error) {
+	ctx, span := s.tracer.Start(ctx, "auth.login")
+	defer func() { finishAuthSpan(span, err) }()
+
 	email, validEmail := normalizeEmail(input.Email)
 	if !validEmail || input.Password == "" || len(input.Password) > maxPasswordBytes {
 		return Session{}, ErrInvalidCredentials
@@ -125,7 +135,10 @@ func (s *Service) Login(ctx context.Context, input Credentials) (Session, error)
 	return Session{Token: token, ExpiresAt: expires, User: user}, nil
 }
 
-func (s *Service) Authenticate(ctx context.Context, token string) (User, error) {
+func (s *Service) Authenticate(ctx context.Context, token string) (_ User, err error) {
+	ctx, span := s.tracer.Start(ctx, "auth.authenticate")
+	defer func() { finishAuthSpan(span, err) }()
+
 	digest, err := tokenDigest(token)
 	if err != nil {
 		return User{}, err
@@ -133,7 +146,10 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	return s.store.userBySession(ctx, digest[:])
 }
 
-func (s *Service) Logout(ctx context.Context, token string) error {
+func (s *Service) Logout(ctx context.Context, token string) (err error) {
+	ctx, span := s.tracer.Start(ctx, "auth.logout")
+	defer func() { finishAuthSpan(span, err) }()
+
 	digest, err := tokenDigest(token)
 	if err != nil {
 		return err
@@ -141,11 +157,30 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	return s.store.deleteSession(ctx, digest[:])
 }
 
-func (s *Service) AdminUser(ctx context.Context, actor User, id uuid.UUID) (User, error) {
+func (s *Service) AdminUser(ctx context.Context, actor User, id uuid.UUID) (_ User, err error) {
+	ctx, span := s.tracer.Start(ctx, "auth.admin_user")
+	defer func() { finishAuthSpan(span, err) }()
+
 	if actor.Role != RoleAdmin {
 		return User{}, ErrForbidden
 	}
 	return s.store.userByID(ctx, id)
+}
+
+func finishAuthSpan(span trace.Span, err error) {
+	defer span.End()
+	switch {
+	case err == nil:
+		span.SetAttributes(attribute.String("goq.auth.outcome", "success"))
+	case errors.Is(err, ErrInvalidUser), errors.Is(err, ErrEmailTaken),
+		errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrUnauthenticated),
+		errors.Is(err, ErrForbidden), errors.Is(err, ErrUserNotFound):
+		span.SetAttributes(attribute.String("goq.auth.outcome", "rejected"))
+	default:
+		// Database errors may include sensitive values.
+		span.SetAttributes(attribute.String("goq.auth.outcome", "error"))
+		span.SetStatus(codes.Error, "auth operation failed")
+	}
 }
 
 func normalizeEmail(raw string) (string, bool) {
